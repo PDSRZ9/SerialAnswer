@@ -1,0 +1,160 @@
+#include <stdio.h>
+#include <termios.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+uint16_t crc16(uint8_t *data,size_t len);
+size_t build_frame(uint8_t *frame,size_t capacity,uint8_t type,uint8_t seq,uint8_t len,uint8_t *data);
+int open_serial(char *port);
+int configure_serial(int fd);
+
+int main()
+{
+	//打开并配置串口
+	char port[]="/dev/pts/3";
+	int fd=open_serial(port);
+	if(fd==-1)
+	{
+		return 1;
+	}
+	if(configure_serial(fd) == -1)
+	{
+   		 close(fd);
+   		 return 1;
+	}
+	//读取铭牌指令
+        uint8_t frame[72];
+        uint8_t data = 0;
+        size_t frame_len = build_frame(frame,sizeof(frame),0x01,0x01,0, &data);
+	if(frame_len==0)
+	{
+		printf("build frame failed\n");
+		close(fd);
+		return 1;
+	}
+	//发送数据帧
+	ssize_t tx_len=write(fd,frame,frame_len);
+	if(tx_len==-1)
+	{
+		perror("write");
+		close(fd);
+		return 1;
+	}
+	if((size_t)tx_len!=frame_len)
+	{
+		printf("发送不完整%zd %zu\n",tx_len,frame_len);
+		close(fd);
+		return 1;
+	}
+	printf("success %zd\n",tx_len);
+	//接受应答
+	uint8_t buffer[128];
+	ssize_t rx_len=read(fd,buffer,sizeof(buffer));
+	printf("收到%zu字节\n",rx_len);
+	close(fd);
+	return 0;
+}
+
+
+//crc计算
+uint16_t crc16(uint8_t *data,size_t len)
+{
+	uint16_t init=0xffff;
+	for(size_t i=0;i<len;i++)
+	{
+
+		init^=data[i]<<8;
+		for(int j=0;j<8;j++)
+		{
+			if(init&0x8000)
+			{
+				init=(init<<1)^0x1021;
+			}
+			else
+			{
+				init<<=1;
+			}
+
+		}
+	}
+	return init;
+}
+
+
+//构造数据帧
+size_t build_frame(uint8_t *frame,size_t capacity,uint8_t type,uint8_t seq,uint8_t len,uint8_t *data)
+{
+	//检查参数合规
+	if(len+8>capacity)
+	{
+		return 0;
+	}
+	//填写固定段
+	frame[0]=0xa5;
+	frame[1]=0x5a;
+	frame[2]=0x03;
+        frame[3]=type;
+        frame[4]=seq;
+        frame[5]=len;
+	//ctrl c data
+	memcpy(&frame[6],data,len);
+	//计算crc
+	uint16_t crc=crc16(&frame[2],len+4);
+	//写入crc
+	frame[6+len]=crc%256;
+	frame[7+len]=crc/256;
+	return len+8;
+}
+
+//打开串口
+int open_serial(char *port)
+{
+	int fd=open(port,O_RDWR|O_NOCTTY);
+	if(fd==-1)
+	{
+		perror("open serial");
+		return -1;
+	}
+	return fd;
+}
+
+//配置串口
+int configure_serial(int fd)
+{
+    struct termios tty;
+
+    //获取当前配置
+    if(tcgetattr(fd, &tty) == -1)
+    {
+        perror("tcgetattr");
+        return -1;
+    }
+
+    // 设置原始模式
+    cfmakeraw(&tty);
+
+    //设置波特率
+    cfsetispeed(&tty, B115200);
+    cfsetospeed(&tty, B115200);
+
+    //设置8N1，无流控
+    tty.c_cflag &= ~(CSIZE | PARENB | CSTOPB | CRTSCTS);
+    tty.c_cflag |= CS8 | CLOCAL | CREAD;
+
+    tty.c_iflag &= ~(IXON | IXOFF | IXANY);
+
+    //设置读取超时
+    tty.c_cc[VMIN] = 0;
+    tty.c_cc[VTIME] = 10;
+
+    //应用配置
+    if(tcsetattr(fd, TCSANOW, &tty) == -1)
+    {
+        perror("tcsetattr");
+        return -1;
+    }
+
+    return 0;
+}
