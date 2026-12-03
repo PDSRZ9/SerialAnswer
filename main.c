@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+int parse_frame(uint8_t *buffer, size_t rx_len);
 uint16_t crc16(uint8_t *data,size_t len);
 size_t build_frame(uint8_t *frame,size_t capacity,uint8_t type,uint8_t seq,uint8_t len,uint8_t *data);
 int open_serial(char *port);
@@ -53,6 +54,15 @@ int main()
 	uint8_t buffer[128];
 	ssize_t rx_len=read(fd,buffer,sizeof(buffer));
 	printf("收到%zu字节\n",rx_len);
+	//解帧
+	if(rx_len > 0 && parse_frame(buffer, rx_len))
+	{
+    		printf("校验成功\n");
+	}
+	else
+	{
+    		printf("校验失败\n");
+	}
 	close(fd);
 	return 0;
 }
@@ -157,4 +167,41 @@ int configure_serial(int fd)
     }
 
     return 0;
+}
+int parse_frame(uint8_t *buffer, size_t rx_len)
+{
+    //检查最小帧长
+	if(rx_len<8)
+	{
+		return 0;
+	}
+    //检查同步字
+	if(buffer[0]!=0xA5||buffer[1]!=0x5A)
+	{
+		return 0;
+	}
+    //检查版本号
+    	if(buffer[2]!=0x03)
+	{
+		return 0;
+	}
+
+    //获取LEN，检查帧长度及LEN是否超过64
+	uint8_t len =buffer[5];
+	if(len>64)
+	{
+		return 0;
+	}
+	if(rx_len!=len+8)
+	{
+		return 0;
+	}
+    //还原收到的CRC
+	uint16_t read_crc=buffer[6+len]+buffer[7+len]*256;
+    //计算CRC并比较
+	if(read_crc!=crc16(&buffer[2],4+len))
+	{
+		return 0;
+	}
+    return 1;
 }
