@@ -44,10 +44,12 @@ int main()
    		 close(fd);
    		 return 1;
 	}
-	//读取铭牌指令
+	//
         uint8_t frame[72];
-        uint8_t data = 0;
-        size_t frame_len = build_frame(frame,sizeof(frame),0x02,0x02,0, &data);
+	float angle =275.8f;
+        uint8_t data[4] ;
+	memcpy (data,&angle,4);
+        size_t frame_len = build_frame(frame,sizeof(frame),0x20,0x29,4, data);
 	if(frame_len==0)
 	{
 		printf("build frame failed\n");
@@ -82,7 +84,7 @@ int main()
 		used+=rx_len;
     	}
         used=process_buffer(buffer,used,reply,&reply_len);
-	if(reply_len > 0)
+/*	if(reply_len > 0)
 	{
     		Sample sample;
 		parse_sample(reply, &sample);
@@ -98,6 +100,7 @@ int main()
 	printf("转动状态：%u\n", sample.moving);
 	printf("修复刻度：%u\n", sample.repair_points);
 	}
+	*/
 	close(fd);
 	return 0;
 }
