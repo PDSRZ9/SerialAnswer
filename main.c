@@ -1,3 +1,4 @@
+
 #include <stdio.h>
 #include <termios.h>
 #include <fcntl.h>
@@ -5,12 +6,20 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
-size_t process_buffer(uint8_t *buffer, size_t used);
+size_t process_buffer(uint8_t *buffer, size_t used,uint8_t *reply ,size_t *reply_len);
 int parse_frame(uint8_t *buffer, size_t rx_len);
 uint16_t crc16(uint8_t *data,size_t len);
 size_t build_frame(uint8_t *frame,size_t capacity,uint8_t type,uint8_t seq,uint8_t len,uint8_t *data);
 int open_serial(char *port);
 int configure_serial(int fd);
+typedef struct 
+{
+	uint16_t map_id;
+	float angle[3];
+	float speed;
+	uint16_t threshold;
+}Nameplate;
+int parse_nameplate(uint8_t *reply, size_t reply_len, Nameplate *info);
 
 int main()
 {
@@ -54,6 +63,8 @@ int main()
 	//接受应答
 	uint8_t buffer[256];
 	size_t used=0;
+	uint8_t reply[72];
+	size_t reply_len = 0;
 	ssize_t rx_len=read(fd,buffer+used,sizeof(buffer)-used);
 	printf("收到%zd字节\n",rx_len);
 	//解帧
@@ -61,8 +72,21 @@ int main()
 	{
 		used+=rx_len;
     	}
-        used=process_buffer(buffer,used);
-	printf("%zu",used);
+        used=process_buffer(buffer,used,reply,&reply_len);
+	if(reply_len > 0)
+	{
+    		Nameplate info;
+
+    		if(parse_nameplate(reply, reply_len, &info))
+   		 {
+       			 printf("星图号：%u\n", (unsigned)info.map_id);
+			 printf("第一路粗测角度：%.2f\n", info.angle[0]);
+			 printf("第二路粗测角度：%.2f\n", info.angle[1]);
+			 printf("第三路粗测角度：%.2f\n", info.angle[2]);
+			 printf("轴速：%.2f\n", info.speed);
+			 printf("合相门限：%u\n", (unsigned)info.threshold);
+		 }
+	}
 
 	close(fd);
 	return 0;
@@ -208,7 +232,7 @@ int parse_frame(uint8_t *buffer, size_t rx_len)
 }
 
 //处理缓冲区
-size_t process_buffer(uint8_t *buffer, size_t used)
+size_t process_buffer(uint8_t *buffer, size_t used,uint8_t *reply ,size_t *reply_len)
 {
     while(used>=2)
     {
@@ -242,9 +266,10 @@ size_t process_buffer(uint8_t *buffer, size_t used)
 	}
 	if(parse_frame(buffer,len+8))
 	{
-		for(uint8_t i=0;i<len+8;i++)
+		if(*reply_len == 0)
 		{
-			printf("%02X ",buffer[i]);
+    			memcpy(reply, buffer,len+8);
+   			*reply_len = len+8;
 		}
 		memmove(buffer,buffer+len+8,used-len-8);
 		used-=(len+8);
@@ -261,4 +286,23 @@ size_t process_buffer(uint8_t *buffer, size_t used)
     }
 
     return used;
+}
+//读取铭牌
+int parse_nameplate(uint8_t *reply, size_t reply_len, Nameplate *info)
+{
+    if(reply_len != 28)
+    {
+       return 0;
+    }
+    if(reply[3] != 0x81 || reply[5] != 20)
+    { 
+	  return 0;
+    }
+    memcpy(&info->map_id, reply+6, 2);
+    memcpy(&info->angle[0], reply+8, 4);
+    memcpy(&info->angle[1], reply+12, 4);
+    memcpy(&info->angle[2], reply+16, 4);
+    memcpy(&info->speed, reply+20, 4);
+    memcpy(&info->threshold, reply+24, 2);
+    return 1;
 }
