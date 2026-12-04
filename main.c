@@ -20,7 +20,16 @@ typedef struct
 	uint16_t threshold;
 }Nameplate;
 int parse_nameplate(uint8_t *reply, size_t reply_len, Nameplate *info);
-
+typedef struct
+{
+    uint16_t sample_id;
+    float actual_angle;
+    float target_angle;
+    uint16_t light[3];
+    uint8_t moving;
+    uint8_t repair_points;
+} Sample;
+void parse_sample(uint8_t *reply, Sample *s);
 int main()
 {
 	//打开并配置串口
@@ -38,7 +47,7 @@ int main()
 	//读取铭牌指令
         uint8_t frame[72];
         uint8_t data = 0;
-        size_t frame_len = build_frame(frame,sizeof(frame),0x01,0x01,0, &data);
+        size_t frame_len = build_frame(frame,sizeof(frame),0x02,0x02,0, &data);
 	if(frame_len==0)
 	{
 		printf("build frame failed\n");
@@ -47,19 +56,19 @@ int main()
 	}
 	//发送数据帧
 	ssize_t tx_len=write(fd,frame,frame_len);
-	if(tx_len==-1)
-	{
-		perror("write");
-		close(fd);
-		return 1;
-	}
-	if((size_t)tx_len!=frame_len)
-	{
-		printf("发送不完整%zd %zu\n",tx_len,frame_len);
-		close(fd);
-		return 1;
-	}
-	printf("success %zd\n",tx_len);
+//	if(tx_len==-1)
+//	{
+//		perror("write");
+//		close(fd);
+//		return 1;
+//	}
+//	if((size_t)tx_len!=frame_len)
+//	{
+//		printf("发送不完整%zd %zu\n",tx_len,frame_len);
+//		close(fd);
+//		return 1;
+//	}
+//	printf("success %zd\n",tx_len);
 	//接受应答
 	uint8_t buffer[256];
 	size_t used=0;
@@ -75,19 +84,20 @@ int main()
         used=process_buffer(buffer,used,reply,&reply_len);
 	if(reply_len > 0)
 	{
-    		Nameplate info;
+    		Sample sample;
+		parse_sample(reply, &sample);
+	
+	printf("样本号：%u\n", (unsigned)sample.sample_id);
+	printf("实际角度：%.2f\n", sample.actual_angle);
+	printf("目标角度：%.2f\n", sample.target_angle);
 
-    		if(parse_nameplate(reply, reply_len, &info))
-   		 {
-       			 printf("星图号：%u\n", (unsigned)info.map_id);
-			 printf("第一路粗测角度：%.2f\n", info.angle[0]);
-			 printf("第二路粗测角度：%.2f\n", info.angle[1]);
-			 printf("第三路粗测角度：%.2f\n", info.angle[2]);
-			 printf("轴速：%.2f\n", info.speed);
-			 printf("合相门限：%u\n", (unsigned)info.threshold);
-		 }
+	printf("第一路光强：%u\n", (unsigned)sample.light[0]);
+	printf("第二路光强：%u\n", (unsigned)sample.light[1]);
+	printf("第三路光强：%u\n", (unsigned)sample.light[2]);
+
+	printf("转动状态：%u\n", sample.moving);
+	printf("修复刻度：%u\n", sample.repair_points);
 	}
-
 	close(fd);
 	return 0;
 }
@@ -305,4 +315,16 @@ int parse_nameplate(uint8_t *reply, size_t reply_len, Nameplate *info)
     memcpy(&info->speed, reply+20, 4);
     memcpy(&info->threshold, reply+24, 2);
     return 1;
+}
+//侧头取样
+void parse_sample(uint8_t *reply, Sample *s)
+{
+    memcpy(&s->sample_id, reply+6, 2);
+    memcpy(&s->actual_angle, reply+8, 4);
+    memcpy(&s->target_angle, reply+12, 4);
+    memcpy(&s->light[0], reply+16, 2);
+    memcpy(&s->light[1], reply+18, 2);
+    memcpy(&s->light[2], reply+20, 2);
+    s->moving = reply[22];
+    s->repair_points = reply[23];
 }
