@@ -46,10 +46,10 @@ int main()
 	}
 	//
         uint8_t frame[72];
-	float angle =275.8f;
+	float angle =280.1f;
         uint8_t data[4] ;
 	memcpy (data,&angle,4);
-        size_t frame_len = build_frame(frame,sizeof(frame),0x20,0x29,4, data);
+        size_t frame_len = build_frame(frame,sizeof(frame),0x20,0x2A,4, data);
 	if(frame_len==0)
 	{
 		printf("build frame failed\n");
