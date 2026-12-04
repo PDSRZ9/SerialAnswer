@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+size_t process_buffer(uint8_t *buffer, size_t used);
 int parse_frame(uint8_t *buffer, size_t rx_len);
 uint16_t crc16(uint8_t *data,size_t len);
 size_t build_frame(uint8_t *frame,size_t capacity,uint8_t type,uint8_t seq,uint8_t len,uint8_t *data);
@@ -14,7 +15,7 @@ int configure_serial(int fd);
 int main()
 {
 	//打开并配置串口
-	char port[]="/dev/pts/3";
+	char port[]="/dev/pts/1";
 	int fd=open_serial(port);
 	if(fd==-1)
 	{
@@ -51,18 +52,18 @@ int main()
 	}
 	printf("success %zd\n",tx_len);
 	//接受应答
-	uint8_t buffer[128];
-	ssize_t rx_len=read(fd,buffer,sizeof(buffer));
-	printf("收到%zu字节\n",rx_len);
+	uint8_t buffer[256];
+	size_t used=0;
+	ssize_t rx_len=read(fd,buffer+used,sizeof(buffer)-used);
+	printf("收到%zd字节\n",rx_len);
 	//解帧
-	if(rx_len > 0 && parse_frame(buffer, rx_len))
+	if(rx_len>0)
 	{
-    		printf("校验成功\n");
-	}
-	else
-	{
-    		printf("校验失败\n");
-	}
+		used+=rx_len;
+    	}
+        used=process_buffer(buffer,used);
+	printf("%zu",used);
+
 	close(fd);
 	return 0;
 }
@@ -204,4 +205,60 @@ int parse_frame(uint8_t *buffer, size_t rx_len)
 		return 0;
 	}
     return 1;
+}
+
+//处理缓冲区
+size_t process_buffer(uint8_t *buffer, size_t used)
+{
+    while(used>=2)
+    {
+	//检查同步字
+    	if(buffer[0]!=0xa5||buffer[1]!=0x5a)
+	{
+		//错误针头
+		memmove(buffer,buffer+1,used-1);
+		used--;
+		continue;
+	}
+	//判断len
+	if(used<6)
+	{	
+		//半帧
+		break;
+	}
+
+	uint8_t len=buffer[5];
+	if(len>64)
+	{
+		//错误针头
+		memmove(buffer, buffer+1, used-1);
+    		used--;
+    		continue;
+	}
+	if(used<len+8)
+	{
+		//半帧
+		break;
+	}
+	if(parse_frame(buffer,len+8))
+	{
+		for(uint8_t i=0;i<len+8;i++)
+		{
+			printf("%02X ",buffer[i]);
+		}
+		memmove(buffer,buffer+len+8,used-len-8);
+		used-=(len+8);
+		continue;
+	}
+	else
+	{
+		//效验失败，错误帧头
+		memmove(buffer,buffer+1,used-1);
+                used--;
+		continue;
+	}
+	
+    }
+
+    return used;
 }
